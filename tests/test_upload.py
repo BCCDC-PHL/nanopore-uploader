@@ -310,3 +310,18 @@ def test_destination_labels_are_unique():
         "b.example.org:/data#4",
     ]
     assert core.destination_labels(destinations[:1]) == ["archive"]
+
+
+@pytest.mark.parametrize("path, expected", [
+    (r"C:\data\runs\run1", "/c/data/runs/run1"),
+    (r"d:\runs", "/d/runs"),
+    ("C:/data/runs/run1", "/c/data/runs/run1"),
+    (r"\\server\share\runs\run1", "//server/share/runs/run1"),
+    (r"runs\run1", "runs/run1"),
+])
+def test_rsync_local_path_on_windows(path, expected):
+    assert core.rsync_local_path(path, windows=True) == expected
+
+
+def test_rsync_local_path_elsewhere():
+    assert core.rsync_local_path("/data/runs/run1", windows=False) == "/data/runs/run1"

@@ -17,7 +17,7 @@ from cryptography.utils import CryptographyDeprecationWarning
 warnings.filterwarnings("ignore", category=CryptographyDeprecationWarning)
 import paramiko
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Callable, Iterator, Optional
 
 import nanopore_uploader.history as history
@@ -347,6 +347,33 @@ def describe_rsync_returncode(returncode: int) -> str:
     return f"rsync exited with code {returncode} ({description})"
 
 
+def rsync_local_path(path: str, windows: Optional[bool] = None) -> str:
+    """
+    A local path in the form rsync expects.
+
+    On Windows, rsync comes from MSYS2 / Git Bash and reads `C:\\data\\run` as a remote path (host `C`), so
+    drive paths become `/c/data/run` and UNC paths (`\\\\server\\share\\run`) become `//server/share/run`.
+    Elsewhere the path is returned as-is.
+
+    :param path: Local path.
+    :param windows: Whether to convert for Windows. Default: whether this is running on Windows.
+    :return: The path for rsync's command line.
+    """
+    if windows is None:
+        windows = os.name == 'nt'
+    if not windows:
+        return str(path)
+    windows_path = PureWindowsPath(path)
+    drive = windows_path.drive
+    if re.fullmatch(r"[A-Za-z]:", drive):
+        # 'C:\\data\\run' -> '/c/data/run'
+        return posixpath.join('/' + drive[0].lower(), *windows_path.parts[1:])
+    if drive.startswith('\\\\'):
+        # '\\\\server\\share\\run' -> '//server/share/run'
+        return posixpath.join(drive.replace('\\', '/'), *windows_path.parts[1:])
+    return windows_path.as_posix()
+
+
 def rsync_to_destination(
         run: dict[str, object],
         sequencer: dict[str, object],
@@ -385,7 +412,7 @@ def rsync_to_destination(
         # '-e', '"ssh -i ' + destination_server['id_file'] + '"',
         *[arg for pattern in sequencer.get('excluded_run_contents', []) for arg in ('--exclude', pattern)],
         permissions_string,
-        str(Path(run['run_directory'])),
+        rsync_local_path(str(Path(run['run_directory']))),
         ''.join([
             destination_server['login_id'],
             '@',
